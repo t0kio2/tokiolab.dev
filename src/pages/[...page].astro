@@ -1,13 +1,25 @@
 ---
+import type { GetStaticPaths } from 'astro';
 import Layout from '../layouts/Layout.astro';
-import { getContentPreview, getPostCount, getPosts } from '../lib/microcms';
-const [posts, postCount] = await Promise.all([getPosts(), getPostCount()]);
+import { getAllPosts, getContentPreview } from '../lib/microcms';
+
+export const getStaticPaths = (async ({ paginate }) => {
+	const postsPerPage = 10;
+	const posts = await getAllPosts();
+	return paginate(posts, { pageSize: postsPerPage });
+}) satisfies GetStaticPaths;
+
+const { page } = Astro.props;
 const formatDate = (value: string) =>
 	new Intl.DateTimeFormat('ja-JP', {
 		year: 'numeric',
 		month: 'long',
 		day: 'numeric',
 	}).format(new Date(value));
+const pageHref = (pageNumber: number) =>
+	pageNumber === 1 ? '/' : `/${pageNumber}/`;
+const displayedFrom = page.total === 0 ? 0 : page.start + 1;
+const displayedTo = page.total === 0 ? 0 : page.end + 1;
 ---
 
 <Layout title="TOKIOLAB | ウェブとプロダクトの記録">
@@ -22,12 +34,12 @@ const formatDate = (value: string) =>
 		</header>
 		<div class="post-list-header">
 			<h2>Articles</h2>
-			<p class="post-count">
-				<strong>{postCount}</strong> posts
+			<p class="post-count total-count">
+				<strong>{page.total}</strong> posts
 			</p>
 		</div>
 		<ul class="post-list">
-			{posts.map((post) => (
+			{page.data.map((post) => (
 				<li class="post-item">
 					<article>
 						<div>
@@ -68,6 +80,28 @@ const formatDate = (value: string) =>
 				</li>
 			))}
 		</ul>
+		<p class="post-count">
+			<strong>
+				{displayedFrom}–{displayedTo}
+			</strong>{' '}
+			件を表示
+		</p>
+		{page.lastPage > 1 && (
+			<nav class="pagination" aria-label="ページネーション">
+				{page.url.prev && <a href={page.url.prev}>← 前へ</a>}
+				<div class="page-numbers">
+					{Array.from({ length: page.lastPage }, (_, index) => index + 1).map(
+						(pageNumber) =>
+							pageNumber === page.currentPage ? (
+								<strong aria-current="page">{pageNumber}</strong>
+							) : (
+								<a href={pageHref(pageNumber)}>{pageNumber}</a>
+							),
+					)}
+				</div>
+				{page.url.next && <a href={page.url.next}>次へ →</a>}
+			</nav>
+		)}
 	</main>
 </Layout>
 
@@ -98,10 +132,12 @@ const formatDate = (value: string) =>
 		padding-bottom: var(--space-3);
 		border-bottom: 1px solid var(--color-line);
 	}
-	.post-list-header h2,
-	.post-count {
+	.post-list-header h2 {
 		margin: 0;
 		font-size: var(--font-size-meta);
+	}
+	.post-list-header .post-count {
+		margin: 0;
 	}
 	.post-list-header h2 {
 		font-weight: 700;
@@ -109,7 +145,10 @@ const formatDate = (value: string) =>
 		text-transform: uppercase;
 	}
 	.post-count {
+		margin: var(--space-4) 0 0;
 		color: var(--color-muted);
+		font-size: var(--font-size-meta);
+		text-align: right;
 	}
 	.post-count strong {
 		color: var(--color-accent);
@@ -166,13 +205,13 @@ const formatDate = (value: string) =>
 		color: var(--color-accent);
 	}
 	.description {
+		display: -webkit-box;
+		overflow: hidden;
 		margin: var(--space-2) 0 0;
 		color: var(--color-muted);
 		font-size: var(--font-size-small);
-		display: -webkit-box;
 		-webkit-box-orient: vertical;
 		-webkit-line-clamp: 2;
-		overflow: hidden;
 	}
 	.tag-list {
 		display: flex;
@@ -186,5 +225,24 @@ const formatDate = (value: string) =>
 	}
 	.tag-list a {
 		text-decoration: none;
+	}
+	.pagination {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: var(--space-3);
+		margin-top: var(--space-6);
+		font-size: var(--font-size-small);
+	}
+	.pagination a {
+		text-decoration: none;
+	}
+	.page-numbers {
+		display: flex;
+		align-items: center;
+		gap: var(--space-3);
+	}
+	.page-numbers strong {
+		color: var(--color-accent);
 	}
 </style>
