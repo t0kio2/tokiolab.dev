@@ -1,0 +1,32 @@
+---
+config:
+  theme: base
+---
+sequenceDiagram
+    actor Victim as Aさん（被害者）
+    actor Attacker as 攻撃者
+    participant FakeApp as 偽アプリ<br/>（攻撃者が用意）
+    participant Browser as Webブラウザ
+    participant LINE as 認可サーバー・<br/>IDプロバイダ<br/>（LINE）
+    participant LINEAPI as Resource Server<br/>（LINE API）
+    participant Backend as 自社サービス<br/>（Profile APIの成功だけで認証）
+
+    Note over Victim,Backend: access_tokenをProfile APIで照会し、<br/>レスポンスがあれば認証済みとみなす場合
+
+    Victim->>FakeApp: 偽アプリでLINEログインを開始
+    FakeApp->>Browser: LINE認証画面を開く
+    Browser->>LINE: 認可リクエスト
+    Victim->>LINE: LINEアカウントで認証・同意
+    LINE-->>Browser: 偽アプリのredirect_uriへcode
+    Browser-->>FakeApp: 認可コード
+    FakeApp->>LINE: codeをトークンへ交換
+    LINE-->>FakeApp: Aさんのaccess_token
+    Note right of FakeApp: 攻撃者が偽アプリを操作し、<br/>access_tokenを取得
+
+    Attacker->>Backend: Aさんのaccess_tokenを送信
+    Backend->>LINEAPI: GET /v2/profile<br/>Authorization: Bearer access_token
+    LINEAPI-->>Backend: AさんのuserId / profile
+    Backend->>Backend: Profile APIのレスポンスが存在<br/>＝認証済みと判断
+    Backend-->>Attacker: Aさんの自社セッションを発行
+    Attacker->>Backend: AさんとしてAPIを利用
+

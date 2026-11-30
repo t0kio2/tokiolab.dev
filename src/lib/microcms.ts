@@ -37,7 +37,12 @@ export function getContentPreview(content: string, length = 120) {
 }
 
 type ListResponse<T> = { contents: T[]; totalCount: number };
-type GetPostsOptions = { limit?: number; categoryId?: string; tagId?: string };
+type GetPostsOptions = {
+	limit?: number;
+	offset?: number;
+	categoryId?: string;
+	tagId?: string;
+};
 const serviceDomain = import.meta.env.MICROCMS_SERVICE_DOMAIN;
 const apiKey = import.meta.env.MICROCMS_API_KEY;
 function getMicrocmsConfig() {
@@ -59,15 +64,35 @@ async function request<T>(endpoint: string, path = '', query = ''): Promise<T> {
 }
 export async function getPosts({
 	limit,
+	offset,
 	categoryId,
 	tagId,
 }: GetPostsOptions = {}): Promise<BlogPost[]> {
 	const params = new URLSearchParams({ orders: '-publishedAt', depth: '1' });
 	if (limit) params.set('limit', String(limit));
+	if (offset) params.set('offset', String(offset));
 	if (categoryId) params.set('filters', `category[equals]${categoryId}`);
 	if (tagId) params.set('filters', `tags[contains]${tagId}`);
 	return (await request<ListResponse<BlogPost>>('blogs', '', `?${params}`))
 		.contents;
+}
+export async function getAllPosts(): Promise<BlogPost[]> {
+	const limit = 100;
+	const posts: BlogPost[] = [];
+	let offset = 0;
+
+	while (true) {
+		const batch = await request<ListResponse<BlogPost>>(
+			'blogs',
+			'',
+			`?${new URLSearchParams({ orders: '-publishedAt', depth: '1', limit: String(limit), offset: String(offset) })}`,
+		);
+		posts.push(...batch.contents);
+		if (posts.length >= batch.totalCount || batch.contents.length === 0) break;
+		offset += limit;
+	}
+
+	return posts;
 }
 export async function getPostCount(): Promise<number> {
 	const params = new URLSearchParams({ orders: '-publishedAt', limit: '1' });
