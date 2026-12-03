@@ -20,7 +20,8 @@
 	},
 	"dependencies": {
 		"@astrojs/sitemap": "^3.7.4",
-		"astro": "^7.3.5"
+		"astro": "^7.3.5",
+		"shiki": "^4.6.0"
 	},
 	"allowScripts": {
 		"esbuild": true

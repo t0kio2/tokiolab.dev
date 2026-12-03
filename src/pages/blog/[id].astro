@@ -1,11 +1,13 @@
 ---
 import Layout from '../../layouts/Layout.astro';
 import { getPosts, type BlogPost } from '../../lib/microcms';
+import { renderBlogContent } from '../../lib/content';
 export async function getStaticPaths() {
 	const posts = await getPosts();
 	return posts.map((post) => ({ params: { id: post.id }, props: { post } }));
 }
 const post = Astro.props.post as BlogPost;
+const renderedContent = await renderBlogContent(post.content);
 const formatDate = (value: string) =>
 	new Intl.DateTimeFormat('ja-JP', {
 		year: 'numeric',
@@ -77,7 +79,7 @@ const structuredData = {
 					height={post.eyecatch.height}
 				/>
 			)}
-			<div class="content" set:html={post.content} />
+			<div class="content" set:html={renderedContent} />
 		</article>
 	</main>
 </Layout>
@@ -146,6 +148,7 @@ const structuredData = {
 		margin: 0 0 40px;
 	}
 	.content {
+		min-width: 0;
 		font-size: 1rem;
 		overflow-wrap: anywhere;
 	}
@@ -209,6 +212,13 @@ const structuredData = {
 		color: inherit;
 		font-size: inherit;
 	}
+	.content :global(pre.shiki) {
+		background: #24292e;
+	}
+	.content :global(pre.shiki code) {
+		display: block;
+		min-width: max-content;
+	}
 	.content :global([data-filename]) {
 		margin: 28px 0;
 	}
@@ -228,13 +238,21 @@ const structuredData = {
 	}
 	.content :global(table) {
 		display: table;
-		width: 100%;
-		max-width: 100%;
-		margin: 28px 0;
+		width: max-content;
+		min-width: 100%;
+		margin: 0;
 		border: 1px solid #c7c3bc;
 		border-collapse: collapse;
 		background: #fff;
 		font-size: 0.9rem;
+	}
+	.content :global(.table-scroll) {
+		width: 100%;
+		min-width: 0;
+		max-width: 100%;
+		margin: 28px 0;
+		overflow-x: auto;
+		overflow-y: hidden;
 	}
 	.content :global(th),
 	.content :global(td) {
