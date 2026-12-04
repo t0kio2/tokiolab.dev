@@ -1,0 +1,28 @@
+---
+config:
+  theme: base
+  themeCSS: |
+    [data-look="neo"].node .outer-path { filter: none !important; }
+    [data-look="neo"].node .outer-path path { stroke: #151515 !important; }
+    .divider, .divider path { stroke: #151515 !important; }
+---
+classDiagram
+    direction LR
+
+    class AuthService {
+        属性: strategy
+        メソッド: authenticate(header)
+    }
+
+    class JwtAuthStrategy {
+        属性: なし
+        メソッド: verify(token)
+    }
+
+    class GoogleAuthStrategy {
+        属性: なし
+        メソッド: verify(token)
+    }
+
+    AuthService --> JwtAuthStrategy : verify(token)を委譲
+    AuthService --> GoogleAuthStrategy : verify(token)を委譲

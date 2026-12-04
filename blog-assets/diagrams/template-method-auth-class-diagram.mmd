@@ -1,0 +1,31 @@
+---
+config:
+  theme: base
+  themeCSS: |
+    [data-look="neo"].node .outer-path { filter: none !important; }
+    [data-look="neo"].node .outer-path path { stroke: #151515 !important; }
+    .divider, .divider path { stroke: #151515 !important; }
+---
+classDiagram
+    direction LR
+
+    class BaseAuthService {
+        属性: なし
+        メソッド: authenticate(header)
+        extract_token(header)
+        find_user(user_id)
+        verify(token)
+    }
+
+    class JwtAuthService {
+        属性: なし
+        メソッド: verify(token)
+    }
+
+    class GoogleAuthService {
+        属性: なし
+        メソッド: verify(token)
+    }
+
+    BaseAuthService <|-- JwtAuthService
+    BaseAuthService <|-- GoogleAuthService
