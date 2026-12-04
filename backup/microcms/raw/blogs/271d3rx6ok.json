@@ -1,0 +1,36 @@
+{
+	"id": "271d3rx6ok",
+	"createdAt": "2026-12-03T14:03:26.001Z",
+	"updatedAt": "2026-12-04T07:18:56.533Z",
+	"publishedAt": "2026-12-04T07:18:56.533Z",
+	"revisedAt": "2026-12-04T07:18:56.533Z",
+	"title": "【Ruby】Strategyパターンで条件分岐をなくす | 基本処理を共通化して一部だけ変える設計パターン",
+	"content": "<h1 id=\"h8d027c8ed3\">はじめに</h1><p>今回は、Strategyパターンについて整理します。</p><p>これはデザインパターンの1つで、</p><ol><li>変化するビジネスロジックを <strong>Strategy</strong> と呼ばれる個別のクラスに閉じ込め、</li><li>それを利用する側のクラス（Context）の処理を変更することなく、振る舞いを切り替える</li></ol><p>ことができます。</p><p>これにより、複雑な条件分岐(<code>if</code> や <code>case</code> 文)を増やすことなく、柔軟にクラスの振る舞いを変えられます。</p><p>この記事では「複数の認証方式を扱うシステム」を例に考えてみます。</p><p>サンプルコードはRubyです。</p><p></p><h1 id=\"h0af01feb55\">条件分岐だらけのコード</h1><div data-filename=\"auth_before.rb\"><pre><code class=\"language-ruby\">class AuthService\n  def authenticate(header, provider:)\n    token = extract_token(header)\n\n    # ⚠️認証主体が増える度に分岐が肥大化する！\n    user_id = case provider\n              when :jwt\n                puts &quot;自社JWTの署名を検証中...&quot;\n                &quot;user_123&quot;\n              when :google \n                puts &quot;GoogleのAPIに問い合わせてトークンを検証中...&quot;\n                &quot;google_user_456&quot;\n              when :github\n                puts &quot;GitHubのOAuthトークンを検証中...&quot;\n                &quot;github_user_789&quot;\n              else\n                raise &quot;未対応の認証方式です&quot;\n              end\n\n     find_user(user_id)\n  end\n\n  private\n\n  def extract_token(header)\n    header.to_s.sub(/^Bearer /, &quot;&quot;)\n  end\n\n  def find_user(user_id)\n    puts &quot;認証成功: #{user_id}のユーザ情報取得成功です。&quot;\n  end\nend\n\n\n# --- 実行 ---\nauth = AuthService.new\n\n# 自社トークンで検証\nauth.authenticate(&quot;Bearer my_secret_token&quot;, provider: :jwt)\n# Googleで検証\nauth.authenticate(&quot;Bearer google_id_token&quot;, provider: :google)</code></pre></div><h3 id=\"h07d4cc638c\">このコードの問題点</h3><ul><li>新しい認証方式が増える度に AuthService本体を書き換える必要がある<ul><li>共通処理である AuthService に変更が入るので、既存の認証処理が壊れるリスクが高まる。</li></ul></li><li>テストが書きにくい<ul><li>特定の認証ロジックだけテストしたいのに、AuthService全体のセットアップが必要になり単体テストができない。</li></ul></li></ul><h1 id=\"hd4931e86d6\">Strategyパターン</h1><p>Strategyパターンを用いると以下のようになります。</p><div data-filename=\"auth_strategy.rb\"><pre><code class=\"language-ruby\"># 戦略A : 自社JWT検証\nclass JwtAuthStrategy\n  def verify(token)\n    puts &quot;自社JWTの署名を検証中...&quot;\n    &quot;user_123&quot;\n  end\nend\n\n# 戦略B : G0ogleでの検証\nclass GoogleAuthStrategy\n  def verify(token)\n    puts &quot;GoogleのAPIに問い合わせてトークンを検証中...&quot;\n    &quot;google_user_456&quot;\n  end\nend\n\n# 各認証方式分書く\n\n# 利用側(Context) : 基本処理を書き、検証部分は外部(strategy)に委譲する。\nclass AuthService\n  attr_accessor :strategy\n\n  def initialize(strategy)\n    @strategy = strategy\n  end\n\n  def authenticate(header)\n    token = extract_token(header)\n    user_id = @strategy.verify(token) # ✅ 外部から渡された戦略オブジェクトに委譲\n    find_user(user_id)\n  end\n\n  private\n\n  def extract_token(header)\n    header.to_s.sub(/^Bearer /, &quot;&quot;)\n  end\n\n  def find_user(user_id)\n    puts &quot;認証成功: #{user_id}のユーザ情報取得成功です。&quot;\n  end\nend\n\n# --- 実行 ---\n\n# 自社トークンで検証\nauth = AuthService.new(JwtAuthStrategy.new)\nauth.authenticate(&quot;Bearer my_secret_token&quot;)\n\n# Googleで検証\nauth.strategy = GoogleAuthStrategy.new\nauth.authenticate(&quot;Bearer google_id_token&quot;)\n</code></pre></div><h3 id=\"h63d826a9cf\">何が嬉しいのか？</h3><p>Strategyパターンで書くことにより、case文がなくなり、AuthServiceは「誰がどうやって検証するか」を知らず、ただ<code>@strategy.verify(token)</code>を呼ぶだけになりました。</p><p>これにより、以下のようなメリットが生まれます。</p><ul><li><strong>拡張に強い（既存コードを壊さない）:</strong> 新しい認証方式が増えても<code>AuthService</code> 本体は一切変更せず、新しい Strategy クラスを追加するだけで済む。</li><li><strong>テストが書きやすい:</strong> 個別の認証ロジックが独立したクラスに閉じているため、認証方式ごとの単体テストを書ける。</li><li> <strong>実行時に柔軟に切り替えられる: </strong>処理の途中やリクエストの種類に応じて、外から渡す Strategy オブジェクトを差し替えるだけで振る舞いを変えられる。</li></ul><p></p><h1 id=\"h9be0c3393d\">おわりに</h1><p>今回は Strategy パターンを使って、条件分岐が増えがちな認証処理をスッキリさせる方法を整理しました。 </p><p>変化する部分を独立したクラスに切り出して外から渡す（委譲する）ことで、変更に強くテストしやすい設計になります。</p><p>同じように「<strong>基本処理を共通化して一部だけ変える</strong>」設計パターンに、継承を使う <strong>Template Method パターン</strong> もあるので、次回はその違いについても整理してみたいと思います。</p>",
+	"excerpt": "Rubyのサンプルコードを用いてデザインパターンの1つ「Strategyパターン」をわかりやすく解説。複数の認証方式（JWT・OIDC）を扱う処理を例に、肥大化したcase文をクラスに分割して拡張性・テスト性を高めるリファクタリング手法を紹介します。",
+	"category": {
+		"id": "tolne89kt",
+		"createdAt": "2026-09-27T05:45:21.291Z",
+		"updatedAt": "2026-09-27T05:45:21.291Z",
+		"publishedAt": "2026-09-27T05:45:21.291Z",
+		"revisedAt": "2026-09-27T05:45:21.291Z",
+		"name": "テクノロジー"
+	},
+	"tags": [
+		{
+			"id": "blaelrg44r",
+			"createdAt": "2026-12-03T14:03:36.162Z",
+			"updatedAt": "2026-12-03T14:03:36.162Z",
+			"publishedAt": "2026-12-03T14:03:36.162Z",
+			"revisedAt": "2026-12-03T14:03:36.162Z",
+			"name": "Ruby"
+		},
+		{
+			"id": "uql6u8u5yb15",
+			"createdAt": "2026-12-03T14:13:29.554Z",
+			"updatedAt": "2026-12-03T14:13:29.554Z",
+			"publishedAt": "2026-12-03T14:13:29.554Z",
+			"revisedAt": "2026-12-03T14:13:29.554Z",
+			"name": "デザインパターン"
+		}
+	]
+}

@@ -1,0 +1,44 @@
+{
+	"id": "pe4ztaexvb",
+	"createdAt": "2026-11-23T08:25:43.362Z",
+	"updatedAt": "2026-11-24T03:20:34.627Z",
+	"publishedAt": "2026-11-24T03:20:02.531Z",
+	"revisedAt": "2026-11-24T03:20:34.627Z",
+	"title": "なぜOAuth2.0を認証・セッションに使ってはいけないのか？",
+	"content": "<h1 id=\"h8d027c8ed3\">はじめに</h1><p>前回の記事（<a href=\"https://tokiolab.dev/blog/hq2lbkthm/\" target=\"_blank\" rel=\"noopener noreferrer\">LINEログインで理解するOAuth 2.0 / OpenID Connect / PKCEの仕組み</a>）では、ソーシャルログインの全体像と認可コードフローの流れを整理しました。</p><p></p><p>その中で「OAuth 2.0で認証をしてはいけない」と書きましたが、今回は</p><ul><li>OAuth2.0で認証するとはどういうことか？</li><li>なぜアンチパターンなのか？</li></ul><p>について整理します。</p><p></p><h1 id=\"hf826f135b7\">OAuth2.0を認証・セッションに使う、とは？</h1><p>OAuth2.0は、認可プロトコル（Authorization：何にアクセスしてよいかの権限付与）です。OAuth2.0で取得されるアクセストークンは、保護されたリソースへのアクセス権があることだけを示します。</p><p>このアクセストークンを、「ログインした本人の証明」（認証）や「自サービスのセッション維持のキー」として扱ってしまうことがNGとなります。</p><p>具体的には以下のようなケースがNGです。</p><p></p><h2 id=\"hd3330160b9\">認証に使うパターン</h2><ol><li>OAuth2.0(認可コードフローなど)で、<code>access_token</code> を取得する。</li><li>その <code>access_token</code> を使って、LINEやGoogleのプロフィール取得APIを呼び出す。</li><li>ユーザーIDやプロフィール情報が返ってきたら認証完了とみなし、自社ユーザーと結びつける。(<strong>認証に使っている→NG</strong>)</li><li>自社セッション発行</li></ol><h2 id=\"h385324b8d4\">セッションに使うパターン</h2><ol><li>ソーシャルログイン完了後、受け取った <code>access_token</code> をクライアント側（Cookieやストレージなど）に保持する。</li><li>以降、自社システム側でセッションを発行せず、その <code>access_token</code> を送らせて「ログイン済みかどうか」を判定する。(<strong>セッションに使っている→NG</strong>)</li></ol><p></p><p>一見すると問題なくログインできているように見えますが、アクセストークンは本来「外部APIへのアクセス権（認可）」のためのものであり、認証やセッション管理の用途には設計されていません。</p><p></p><h1 id=\"h2c619d63cd\">なぜこれがNGなのか？</h1><p><code>access_token</code> を認証やセッション維持に流用すると、大きく分けて次の問題があります。</p><ul><li>「誰宛て・どの文脈の認証か」を検証できない（認証に使うNG理由）</li><li>有効期限・失効・責務が自アプリと噛み合わない（セッションに使うNG理由）</li></ul><p></p><h2 id=\"h6a2e06037c\">認証に使うNG理由：「誰宛て・どの文脈の認証か」を検証できない</h2><p>OAuth2.0のアクセストークンは、リソースサーバにアクセスするための認可トークンであり、本人証明として検証する設計にはなっていません。</p><p></p><p><strong>前提</strong></p><ul><li>被害者Aさんが攻撃者の用意した偽アプリでLINEログインに同意している</li><li>自社サービスが、受け取った <code>access_token</code> でプロフィールAPIを叩きレスポンスが返れば認証完了とみなしている</li></ul><p>上記のような認証方式をとっている場合、<code>access_token</code><strong> を流用して、攻撃者が自社サービスのユーザアカウントになりすます</strong>ことが可能になります。以下が攻撃の流れです。</p><figure><img src=\"https://images.microcms-assets.io/assets/b59f44f0535340da844943fcc675cbb6/b1496f35870a42e7994e7961ed0f2426/09-attack-access-token-as-authentication.png\" alt=\"\" width=\"1568\" height=\"982\"></figure><p>このケースの <code>access_token</code> 自体は正規の認可フローで発行された本物であるため、LINEのプロフィールAPIは正常にAさんの情報を返します。</p><p>しかし、OAuth 2.0 の <code>access_token</code> を使った実装では、本来ログイン認証で検証すべき次の要素を確認できません。</p><ul><li><strong>誰宛てか（</strong><code>aud</code><strong>）：</strong> トークンの受け取り手（Audience）を表す値。OIDC の <code>id_token</code> には、トークンの発行対象であるアプリの <code>client_id</code> が <code>aud</code> クレームとして含まれる。</li><li><strong>どのログイン試行か（</strong><code>nonce</code><strong>）：</strong> 今回のログインリクエストの文脈に紐づくものか</li></ul><p>OAuth 2.0 の <code>access_token</code> は単なるランダム文字列（Opaqueトークン）であることも多く、受け取った側が署名や発行対象クライアントを検証する前提になっていません。</p><p></p><p>本来、認証には OIDC の <code>id_token</code>（JWT）を使い、署名検証とあわせて <code>aud</code><strong> が自社アプリの </strong><code>client_id</code><strong> と一致しているか</strong>や <code>nonce</code><strong> が一致するか</strong>を確認する必要があります。そうすれば、偽アプリ経由で発行されたトークンは <code>aud</code> に偽アプリの <code>client_id</code> が入っているため、検証で確実に弾くことができます。</p><p>一方、<code>access_token</code> でプロフィールAPIが通ったことだけを根拠にすると、この <code>aud</code> の検証ができないので、別アプリ向けのトークンによるなりすましを許してしまいます。</p><p></p><h2 id=\"h061743769c\">セッションに使うNG理由：有効期限・失効・責務が自アプリと噛み合わない</h2><p>OAuth 2.0 の <code>access_token</code> は、外部リソースサーバーのAPIを叩くための認可トークンであり、自アプリのログインセッションを管理するための仕組みではありません。</p><h4 id=\"h8a175a9b0e\">前提</h4><ul><li>ソーシャルログイン完了後、受け取った <code>access_token</code> をクライアント側（Cookieやストレージなど）に保持している</li><li>自社システム側で独自のセッションを発行せず、リクエストごとにその <code>access_token</code> を送らせてログイン状態やユーザーを判定している</li></ul><p>この構成をとると、セッション管理のライフサイクルや責務が外部IdP（LINEやGoogleなど）に引きずられ、次のような問題が生じます。</p><ul><li><strong>有効期限を自アプリで制御できない：</strong><code>access_token</code> や <code>refresh_token</code> の有効期限は外部IdPの仕様に依存します（たとえばLINEログインv2.1では、<code>access_token</code> は発行後30日、<code>refresh_token</code> は最長90日）。「1時間でアイドルタイムアウトさせたい」「セキュリティ要件に合わせて短命なセッションにしたい」といった自社サービスのセッション設計を自由につくりにくくなります。</li><li><strong>ログイン状態が連携先に左右される：</strong> ユーザーが外部サービス側で連携を解除したり、トークンが無効化されたりすると、自アプリのセッション管理まで影響を受けます。</li><li><strong>責務の混在：</strong> 「外部APIへアクセスするためのトークン」と「自アプリにログインしていることを示すトークン」を兼ねさせてしまうと、責務が曖昧になります。本来のセッションは、ログイン認証が完了したあとに<strong>自社システム側で発行・管理するセッションIDやトークン</strong>へ切り替えることで、セッション管理を自アプリの責務として完結させられます。</li></ul><p></p><h1 id=\"h9be0c3393d\">おわりに</h1><p>OAuth 2.0 の <code>access_token</code> はあくまで「外部リソースサーバーのAPIへアクセスするための認可トークン」であり、ログイン認証や自社サービスのセッション維持に流用すべきものではありません。</p><p>それぞれの役割に応じて、次のように責務を分離して設計することが重要です。</p><ul><li><strong>本人認証：</strong> OIDC の <code>id_token</code>（JWT）を使い、署名や <code>aud</code>・<code>nonce</code> を検証して「誰宛て・どのログイン試行のトークンか」を確認する</li><li><strong>セッション維持：</strong> 認証完了後に自社システム側でセッションIDやトークンを発行し、自社側でセッションを管理する</li><li><strong>外部API連携：</strong>OAuth 2.0 で取得した <code>access_token</code> は、そのプロバイダが提供するAPIへのアクセス（プロフィール取得や外部リソース操作など）といった、本来の認可の用途に限定して扱う</li></ul>",
+	"excerpt": "OAuth 2.0のaccess_tokenを本人認証やセッション維持に使うべきでない理由を整理。aud・nonceの検証不足によるなりすましリスクや、有効期限・失効管理が外部IdPに依存する問題を解説し、OIDCや自社セッションとの責務分離を示します。",
+	"category": {
+		"id": "tolne89kt",
+		"createdAt": "2026-09-27T05:45:21.291Z",
+		"updatedAt": "2026-09-27T05:45:21.291Z",
+		"publishedAt": "2026-09-27T05:45:21.291Z",
+		"revisedAt": "2026-09-27T05:45:21.291Z",
+		"name": "テクノロジー"
+	},
+	"tags": [
+		{
+			"id": "y6tl2gdk5",
+			"createdAt": "2026-11-06T05:39:15.247Z",
+			"updatedAt": "2026-11-06T05:39:15.247Z",
+			"publishedAt": "2026-11-06T05:39:15.247Z",
+			"revisedAt": "2026-11-06T05:39:15.247Z",
+			"name": "認証"
+		},
+		{
+			"id": "psrjgp9jz",
+			"createdAt": "2026-10-12T23:05:27.199Z",
+			"updatedAt": "2026-10-12T23:05:27.199Z",
+			"publishedAt": "2026-10-12T23:05:27.199Z",
+			"revisedAt": "2026-10-12T23:05:27.199Z",
+			"name": "仕組み解説"
+		},
+		{
+			"id": "o0dhisrrb",
+			"createdAt": "2026-09-27T14:33:25.456Z",
+			"updatedAt": "2026-09-27T14:33:25.456Z",
+			"publishedAt": "2026-09-27T14:33:25.456Z",
+			"revisedAt": "2026-09-27T14:33:25.456Z",
+			"name": "セキュリティ"
+		}
+	]
+}
